@@ -1,0 +1,10 @@
+{
+  "name": "Balatong Ai Personal Assistant",
+  "description": "An AI-driven personal task management and reminder application with gamification, location-based reminders, offline voice input, smart camera scanning, and life goals.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation",
+    "microphone"
+  ],
+  "majorCapabilities": []
+}

@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['email', 'xp', 'level', 'theme', 'createdAt', 'updatedAt']) &&
+             data.email is string && data.email.size() <= 200 &&
+             data.xp is number && data.level is number &&
+             data.theme is string && data.theme.size() <= 50 &&
+             data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'status', 'type', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.status in ['pending', 'completed'] &&
+             data.type in ['task', 'habit', 'goal', 'grocery'] &&
+             data.createdAt is timestamp && data.updatedAt is timestamp &&
+             (!('description' in data.keys()) || (data.description is string && data.description.size() <= 1000)) &&
+             (!('priority' in data.keys()) || (data.priority in ['low', 'medium', 'high'])) &&
+             (!('goalCategory' in data.keys()) || (data.goalCategory in ['wants', 'needs'])) &&
+             (!('dueDate' in data.keys()) || (data.dueDate is timestamp || data.dueDate == null)) &&
+             (!('locationEnabled' in data.keys()) || (data.locationEnabled is bool)) &&
+             (!('locationLat' in data.keys()) || (data.locationLat is number)) &&
+             (!('locationLng' in data.keys()) || (data.locationLng is number)) &&
+             (!('locationRadius' in data.keys()) || (data.locationRadius is number)) &&
+             (!('aiSuggested' in data.keys()) || (data.aiSuggested is bool));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming()) &&
+                    incoming().keys().size() == 6 &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    incoming().xp == 0 && incoming().level == 1;
+      allow update: if isOwner(userId) && isValidUser(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().email == existing().email &&
+                    incoming().updatedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['xp', 'level', 'theme', 'updatedAt']);
+    }
+
+    match /users/{userId}/tasks/{taskId} {
+      allow read: if isOwner(userId); // list and get
+      allow create: if isOwner(userId) && isValidId(taskId) && isValidTask(incoming()) &&
+                    incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(taskId) && isValidTask(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'type', 'priority', 'goalCategory', 'dueDate', 'locationEnabled', 'locationLat', 'locationLng', 'locationRadius', 'aiSuggested', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(taskId);
+    }
+  }
+}
